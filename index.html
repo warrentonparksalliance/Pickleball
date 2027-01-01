@@ -3265,6 +3265,55 @@ body.view-only-locked #tabCourts #btnToggleQueue {
 </div>
 
 <script>
+// ─── Usage analytics (Google Analytics 4) ───────────────────────────────────
+// Off until MEASUREMENT_ID is filled in, and only ever runs on the live site.
+// Never pass names, emails, scores, passcodes, or session names/ids to track():
+// share links carry the session id in ?s=, so URLs are cleaned before sending.
+const Analytics = {
+  MEASUREMENT_ID: '', // e.g. 'G-XXXXXXXXXX' from GA4 → Admin → Data streams
+  HOST: 'pickleball.warrentonparksalliance.com',
+  _on: false,
+
+  // Drops everything after the path except utm_* campaign tags
+  _cleanUrl(href) {
+    if (!href) return '';
+    try {
+      const url = new URL(href);
+      const kept = new URLSearchParams();
+      url.searchParams.forEach((v, k) => { if (k.startsWith('utm_')) kept.set(k, v); });
+      const qs = kept.toString();
+      return url.origin + url.pathname + (qs ? '?' + qs : '');
+    } catch(e) { return ''; }
+  },
+
+  init() {
+    if (!this.MEASUREMENT_ID || location.hostname !== this.HOST) return;
+    window.dataLayer = window.dataLayer || [];
+    window.gtag = function() { window.dataLayer.push(arguments); };
+    const page = {
+      page_location: this._cleanUrl(location.href),
+      page_referrer: this._cleanUrl(document.referrer),
+    };
+    gtag('js', new Date());
+    gtag('set', page);
+    gtag('config', this.MEASUREMENT_ID, {
+      ...page,
+      allow_google_signals: false,
+      allow_ad_personalization_signals: false,
+    });
+    const script = document.createElement('script');
+    script.async = true;
+    script.src = 'https://www.googletagmanager.com/gtag/js?id=' + this.MEASUREMENT_ID;
+    document.head.appendChild(script);
+    this._on = true;
+  },
+
+  track(name, params) {
+    if (!this._on) return;
+    try { gtag('event', name, params || {}); } catch(e) { /* never break the app */ }
+  },
+};
+
 // Shared pickleball side-out scoring rules + panel markup, used by both the
 // per-court Score Keeper (App, persisted via Firebase) and the standalone
 // Score Keeper (StandaloneSK, ephemeral, no session/history).
@@ -4162,6 +4211,7 @@ const App = {
       };
       this.state.roundHistory.push(histEntry);
       MyHistory.saveMatch(histEntry);
+      Analytics.track('match_completed', { session_type: this.state._sessionType || 'open', play_mode: this.state._offline ? 'quick_play' : 'online' });
 
       // Advance bracket winner in tournament mode
       if (this.isTournament() && winner) {
@@ -8922,6 +8972,8 @@ const Session = {
         App.state._createdAt = Date.now();
       }
       if (isNew) await this._put(App.state);
+      if (isNew) Analytics.track('session_created', { session_type: App.state._sessionType || 'open' });
+      else if (data) Analytics.track('session_joined', { session_type: App.state._sessionType || 'open', user_type: Admin.isSignedIn() ? 'google' : 'guest' });
       App.render();
       this._receiving = false;
     } catch(e) { /* always continue to show UI */ }
@@ -9868,6 +9920,7 @@ const Onboard = {
     document.getElementById('quickPlayTypeModal').style.display = 'none';
     document.body.style.overflow = '';
     this._startOfflineSession(sessionType);
+    Analytics.track('quick_play_started', { session_type: sessionType });
   },
 
   _startOfflineSession(sessionType) {
@@ -10645,6 +10698,7 @@ const StandaloneSK = {
       gameComplete: false,
       winnerSide: null,
     };
+    Analytics.track('score_keeper_started');
     this._renderLive();
   },
 
@@ -10681,6 +10735,7 @@ const StandaloneSK = {
   },
 };
 
+Analytics.init();
 App.init();
 Admin.init();
 Onboard.init();
